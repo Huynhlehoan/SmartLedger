@@ -2,8 +2,8 @@ import { useState, useRef } from 'react'
 import toast from 'react-hot-toast'
 import dayjs from 'dayjs'
 import { scanBoardImage, fileToBase64, getWeekStart } from '../lib/gemini'
-import { pb } from '../lib/pb'
-import { useCustomers, useCreateTransactions, useCreateScanLog } from '../hooks/useData'
+import { supabase, run, fetchAll } from '../lib/supabase'
+import { useCustomers, useCreateTransactions } from '../hooks/useData'
 
 const DAYS = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN']
 const PHASE = { UPLOAD: 'upload', LOADING: 'loading', CONFIRM: 'confirm', DONE: 'done' }
@@ -14,13 +14,11 @@ export default function ScanPage() {
   const [imagePreview, setImagePreview] = useState(null)
   const [aiRows, setAiRows] = useState([]) // [{ customer_name, entries: [{day, amount, confident}] }]
   const [weekStart, setWeekStart] = useState(getWeekStart())
-  const [scanLogId, setScanLogId] = useState(null)
   const [drag, setDrag] = useState(false)
   const fileRef = useRef()
 
   const { data: customers = [] } = useCustomers()
   const createTxns = useCreateTransactions()
-  const createScanLog = useCreateScanLog()
 
   // ── Xử lý file ──────────────────────────────────────────────
   async function handleFile(file) {
@@ -35,7 +33,7 @@ export default function ScanPage() {
     try {
       const b64 = await fileToBase64(file)
       // Lấy danh sách customers hiện có để AI tránh tạo trùng
-      const existingCustomers = await pb.collection('customers').getFullList({ sort: 'name' })
+      const existingCustomers = await fetchAll(() => supabase.from('customers').select('*').order('name'))
       const result = await scanBoardImage(b64, file.type, existingCustomers)
       setAiRows(result.rows || [])
       setPhase(PHASE.CONFIRM)
@@ -91,7 +89,7 @@ export default function ScanPage() {
       const transactions = []
 
       // Query thẳng PocketBase để tránh cache chưa load
-      const existingCustomers = await pb.collection('customers').getFullList({ sort: 'name' })
+      const existingCustomers = await fetchAll(() => supabase.from('customers').select('*').order('name'))
 
       for (const row of aiRows) {
         if (!row.customer_name || row.customer_name === '???') continue
@@ -101,7 +99,7 @@ export default function ScanPage() {
           (c) => c.name.toLowerCase() === row.customer_name.toLowerCase()
         )
         if (!customer) {
-          customer = await pb.collection('customers').create({ name: row.customer_name })
+          customer = await run(supabase.from('customers').insert({ name: row.customer_name }).select().single())
           existingCustomers.push(customer) // tránh tạo trùng nếu scan nhiều row cùng tên
         }
 

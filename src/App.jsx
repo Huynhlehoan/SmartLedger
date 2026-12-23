@@ -1,4 +1,6 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
+import Login from './Login'
+import { supabase } from './lib/supabase'
 import ScanPage from './pages/ScanPage'
 import CustomersPage from './pages/CustomersPage'
 import ReportPage from './pages/ReportPage'
@@ -42,6 +44,16 @@ const tabs = [
 
 export default function App() {
   const [activeTab, setActiveTab] = useState('scan')
+  const [session, setSession] = useState(undefined)
+
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data }) => setSession(data.session))
+    const { data } = supabase.auth.onAuthStateChange((_event, s) => setSession(s))
+    return () => data.subscription.unsubscribe()
+  }, [])
+
+  if (session === undefined) return null
+  if (!session) return <Login />
 
   return (
     <div className="app-shell">

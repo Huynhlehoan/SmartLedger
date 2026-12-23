@@ -1,19 +1,19 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { pb } from '../lib/pb'
+import { supabase, run, fetchAll } from '../lib/supabase'
 import dayjs from 'dayjs'
 
 // ─── CUSTOMERS ───────────────────────────────────────────────
 export function useCustomers() {
   return useQuery({
     queryKey: ['customers'],
-    queryFn: () => pb.collection('customers').getFullList({ sort: 'name' })
+    queryFn: () => fetchAll(() => supabase.from('customers').select('*').order('name'))
   })
 }
 
 export function useCreateCustomer() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (data) => pb.collection('customers').create(data),
+    mutationFn: (data) => run(supabase.from('customers').insert(data).select().single()),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['customers'] })
   })
 }
@@ -26,18 +26,12 @@ export function useTransactions(customerId, month) {
 
   return useQuery({
     queryKey: ['transactions', customerId, month],
-    queryFn: () => {
-      let filter = customerId ? `customer="${customerId}"` : ''
-      if (start) {
-        const dateFilter = `week_start>="${start}" && week_start<="${end}"`
-        filter = filter ? `${filter} && ${dateFilter}` : dateFilter
-      }
-      return pb.collection('transactions').getFullList({
-        filter,
-        sort: 'week_start,day_of_week',
-        expand: 'customer'
-      })
-    },
+    queryFn: () => fetchAll(() => {
+      let q = supabase.from('transactions').select('*').order('week_start').order('day_of_week')
+      if (customerId) q = q.eq('customer', customerId)
+      if (start) q = q.gte('week_start', start).lte('week_start', end)
+      return q
+    }),
     enabled: true
   })
 }
@@ -46,10 +40,8 @@ export function useCreateTransactions() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: async (transactions) => {
-      // Bulk create
-      return Promise.all(
-        transactions.map((t) => pb.collection('transactions').create(t))
-      )
+      // Chèn một lần: hoặc lưu hết, hoặc không lưu dòng nào
+      return run(supabase.from('transactions').insert(transactions))
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['transactions'] })
@@ -61,7 +53,7 @@ export function useCreateTransactions() {
 export function useDeleteTransaction() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (id) => pb.collection('transactions').delete(id),
+    mutationFn: (id) => run(supabase.from('transactions').delete().eq('id', id)),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['transactions'] })
       qc.invalidateQueries({ queryKey: ['summary'] })
@@ -76,21 +68,19 @@ export function usePayments(customerId, month) {
 
   return useQuery({
     queryKey: ['payments', customerId, month],
-    queryFn: () => {
-      let filter = customerId ? `customer="${customerId}"` : ''
-      if (start) {
-        const dateFilter = `paid_date>="${start}" && paid_date<="${end}"`
-        filter = filter ? `${filter} && ${dateFilter}` : dateFilter
-      }
-      return pb.collection('payments').getFullList({ filter, sort: '-paid_date' })
-    }
+    queryFn: () => fetchAll(() => {
+      let q = supabase.from('payments').select('*').order('paid_date', { ascending: false })
+      if (customerId) q = q.eq('customer', customerId)
+      if (start) q = q.gte('paid_date', start).lte('paid_date', end)
+      return q
+    })
   })
 }
 
 export function useCreatePayment() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (data) => pb.collection('payments').create(data),
+    mutationFn: (data) => run(supabase.from('payments').insert(data)),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['payments'] })
       qc.invalidateQueries({ queryKey: ['summary'] })
@@ -107,16 +97,14 @@ export function useMonthSummary(month) {
   return useQuery({
     queryKey: ['summary', month],
     queryFn: async () => {
-      const allCustomers = await pb.collection('customers').getFullList({ sort: 'name' })
       const start = `${month}-01`
       const end = dayjs(start).endOf('month').format('YYYY-MM-DD')
 
-      const allTxns = await pb.collection('transactions').getFullList({
-        filter: `week_start>="${start}" && week_start<="${end}"`
-      })
-      const allPayments = await pb.collection('payments').getFullList({
-        filter: `paid_date>="${start}" && paid_date<="${end}"`
-      })
+      const allCustomers = await fetchAll(() => supabase.from('customers').select('*').order('name'))
+      const allTxns = await fetchAll(() =>
+        supabase.from('transactions').select('*').gte('week_start', start).lte('week_start', end))
+      const allPayments = await fetchAll(() =>
+        supabase.from('payments').select('*').gte('paid_date', start).lte('paid_date', end))
 
       return allCustomers.map((c) => {
         const cTxns = allTxns.filter((t) => t.customer === c.id)
@@ -133,21 +121,5 @@ export function useMonthSummary(month) {
       }).filter((r) => r.txnCount > 0)
     },
     enabled: !!month
-  })
-}
-
-// ─── SCAN LOGS ────────────────────────────────────────────────
-export function useCreateScanLog() {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: async ({ imageFile, rawAiOutput, weekStart }) => {
-      const formData = new FormData()
-      formData.append('image', imageFile)
-      formData.append('raw_ai_output', JSON.stringify(rawAiOutput))
-      formData.append('week_start', weekStart)
-      formData.append('confirmed', false)
-      return pb.collection('scan_logs').create(formData)
-    },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['scan_logs'] })
   })
 }

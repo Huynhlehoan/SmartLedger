@@ -110,6 +110,7 @@ html, body, #root {
 .btn-sm { padding: 8px 14px; font-size: 13px; width: auto; }
 
 /* Inputs */
+input[type="password"],
 input[type="text"],
 input[type="number"],
 input[type="tel"],

@@ -1,30 +1,3 @@
-# Dependencies
-node_modules/
-
-# Build output
-dist/
-dist-ssr/
-
-# Environment variables (contains real API keys — never commit)
+node_modules
+dist
 .env
-.env.local
-.env.*.local
-
-# PocketBase runtime data (real customer/transaction data + admin credentials)
-pb_data/
-
-# PocketBase & Cloudflare binaries (download separately, don't commit executables)
-pocketbase.exe
-pocketbase
-cloudflared.exe
-cloudflared
-
-# Editor / OS
-.vscode/
-.idea/
-.DS_Store
-Thumbs.db
-
-# Logs
-*.log
-npm-debug.log*

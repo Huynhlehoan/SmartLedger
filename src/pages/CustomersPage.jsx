@@ -6,7 +6,7 @@ import {
   useCreateCustomer, useCreatePayment,
   useDeleteTransaction
 } from '../hooks/useData'
-import { pb } from '../lib/pb'
+import { supabase, run, fetchAll } from '../lib/supabase'
 import { useQueryClient } from '@tanstack/react-query'
 
 const THIS_MONTH = dayjs().format('YYYY-MM')
@@ -154,11 +154,11 @@ function CustomerDetail({ customer, month, onBack, onMonthChange }) {
     if (!editingTxn) return
     const toastId = toast.loading('Dang luu...')
     try {
-      await pb.collection('transactions').update(editingTxn.id, {
+      await run(supabase.from('transactions').update({
         day_of_week: editingTxn.day_of_week,
         amount: Number(editingTxn.amount),
         week_start: editingTxn.week_start
-      })
+      }).eq('id', editingTxn.id))
       qc.invalidateQueries({ queryKey: ['transactions'] })
       qc.invalidateQueries({ queryKey: ['summary'] })
       setEditingTxn(null)
@@ -183,16 +183,15 @@ function CustomerDetail({ customer, month, onBack, onMonthChange }) {
     const toastId = toast.loading('Dang cap nhat ca tuan...')
     try {
       // Lay truc tiep tu entries hien tai (tranh byWeek co the da stale)
-      const allEntries = await pb.collection('transactions').getFullList({
-        filter: `customer="${customer.id}" && week_start="${editingWeek.oldWeekStart}"`
-      })
+      const allEntries = await fetchAll(() => supabase.from('transactions').select('*')
+        .eq('customer', customer.id).eq('week_start', editingWeek.oldWeekStart))
       if (allEntries.length === 0) {
         toast.error('Khong tim thay giao dich nao trong tuan nay', { id: toastId })
         return
       }
       await Promise.all(
         allEntries.map(t =>
-          pb.collection('transactions').update(t.id, { week_start: editingWeek.newWeekStart })
+          run(supabase.from('transactions').update({ week_start: editingWeek.newWeekStart }).eq('id', t.id))
         )
       )
       qc.invalidateQueries({ queryKey: ['transactions'] })
@@ -214,12 +213,12 @@ function CustomerDetail({ customer, month, onBack, onMonthChange }) {
     if (!addingToWeek) return
     const toastId = toast.loading('Dang them...')
     try {
-      await pb.collection('transactions').create({
+      await run(supabase.from('transactions').insert({
         customer: customer.id,
         amount: Number(addingToWeek.amount),
         day_of_week: addingToWeek.day,
         week_start: weekStart
-      })
+      }))
       qc.invalidateQueries({ queryKey: ['transactions'] })
       qc.invalidateQueries({ queryKey: ['summary'] })
       setAddingToWeek(null)
